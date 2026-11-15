@@ -6,6 +6,8 @@ All notable changes to Genos for iOS are documented in this file. The format fol
 
 ## [Unreleased]
 
+## [3.0.0-alpha04] - 2026-11-16
+
 ### Added
 
 - Tests: `NavigateAction` pushes onto its own tab, `push` onto the selected one.
