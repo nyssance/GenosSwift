@@ -5,8 +5,43 @@ import SwiftUI
 
 /// Programmatic navigation: `navigate(key)` pushes a `NavKey` onto the current
 /// tab's path, the `backStack.add` of Genos for Android.
+///
+/// A value rather than a closure, so SwiftUI can compare it and views reading
+/// `\.navigate` are not invalidated on every update. Outside `GenosApp` it does nothing.
+public struct NavigateAction: Sendable {
+  private let navigator: Navigator?
+  private let tab: Int
+
+  init(navigator: Navigator? = nil, tab: Int = 0) {
+    self.navigator = navigator
+    self.tab = tab
+  }
+
+  @MainActor
+  public func callAsFunction(_ key: any NavKey) {
+    navigator?.paths[tab].append(key)
+  }
+}
+
 extension EnvironmentValues {
-  @Entry public var navigate: (any NavKey) -> Void = { _ in }
+  @Entry public var navigate = NavigateAction()
+}
+
+/// The navigation state of a `GenosApp`: the selected tab and one path per tab.
+@MainActor
+@Observable
+final class Navigator {
+  var selection = 0
+  var paths: [NavigationPath]
+
+  init(tabCount: Int) {
+    paths = Array(repeating: NavigationPath(), count: tabCount)
+  }
+
+  /// Pushes onto the selected tab's path.
+  func push(_ key: any NavKey) {
+    paths[selection].append(key)
+  }
 }
 
 public struct GenosTab: Identifiable {
@@ -40,8 +75,7 @@ public struct GenosApp: View {
   private let tabs: [GenosTab]
   private let deepLink: (any NavKey)?
 
-  @State private var selection = 0
-  @State private var paths: [NavigationPath]
+  @State private var navigator: Navigator
   /// A cold-start deep link can arrive before navigation restore has run; it is
   /// buffered here so `restoreNavigation()` cannot clobber the push.
   @State private var restored = false
@@ -52,22 +86,23 @@ public struct GenosApp: View {
   public init(tabs: [GenosTab], deepLink: (any NavKey)? = nil) {
     self.tabs = tabs
     self.deepLink = deepLink
-    _paths = State(initialValue: Array(repeating: NavigationPath(), count: tabs.count))
+    _navigator = State(initialValue: Navigator(tabCount: tabs.count))
   }
 
   /// Single-stack form, the `GenosApp(startKey)` of Android: no tab bar.
   public init(deepLink: (any NavKey)? = nil, @ViewBuilder root: () -> some View) {
     tabs = [GenosTab("", systemImage: "", root: root)]
     self.deepLink = deepLink
-    _paths = State(initialValue: [NavigationPath()])
+    _navigator = State(initialValue: Navigator(tabCount: 1))
   }
 
   public var body: some View {
+    @Bindable var navigator = navigator
     Group {
       if tabs.count == 1 {
         stack(0)
       } else {
-        TabView(selection: $selection) {
+        TabView(selection: $navigator.selection) {
           ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
             Tab(tab.title, systemImage: tab.systemImage, value: index) {
               stack(index)
@@ -81,7 +116,7 @@ public struct GenosApp: View {
     .onOpenURL { url in
       guard let key = Router.resolve(url) else { return }
       if restored {
-        paths[selection].append(key)
+        navigator.push(key)
       } else {
         pendingDeepLink = key
       }
@@ -91,9 +126,9 @@ public struct GenosApp: View {
       restored = true
       if let pending = pendingDeepLink {
         pendingDeepLink = nil
-        paths[selection].append(pending)
-      } else if let deepLink, paths[selection].isEmpty {
-        paths[selection].append(deepLink)
+        navigator.push(pending)
+      } else if let deepLink, navigator.paths[navigator.selection].isEmpty {
+        navigator.push(deepLink)
       }
     }
     .onChange(of: scenePhase) { _, phase in
@@ -102,12 +137,11 @@ public struct GenosApp: View {
   }
 
   private func stack(_ index: Int) -> some View {
-    NavigationStack(path: $paths[index]) {
+    @Bindable var navigator = navigator
+    return NavigationStack(path: $navigator.paths[index]) {
       tabs[index].root
     }
-    .environment(\.navigate) { key in
-      paths[index].append(key)
-    }
+    .environment(\.navigate, NavigateAction(navigator: navigator, tab: index))
   }
 
   // MARK: - State restoration
@@ -117,15 +151,15 @@ public struct GenosApp: View {
       let state = try? JSONDecoder().decode(NavigationState.self, from: navigationData),
       state.paths.count == tabs.count
     else { return }
-    selection = min(max(0, state.selection), tabs.count - 1)
-    paths = state.paths.map(NavigationPath.init)
+    navigator.selection = min(max(0, state.selection), tabs.count - 1)
+    navigator.paths = state.paths.map(NavigationPath.init)
   }
 
   private func persistNavigation() {
     // A path containing non-Codable values cannot be represented; skip persisting then.
-    let representations = paths.compactMap(\.codable)
-    guard representations.count == paths.count else { return }
+    let representations = navigator.paths.compactMap(\.codable)
+    guard representations.count == navigator.paths.count else { return }
     navigationData = try? JSONEncoder().encode(
-      NavigationState(selection: selection, paths: representations))
+      NavigationState(selection: navigator.selection, paths: representations))
   }
 }

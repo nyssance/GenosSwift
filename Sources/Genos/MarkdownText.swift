@@ -1,64 +1,100 @@
 // SPDX-FileCopyrightText: 2018-2026 NY <nyssance@icloud.com>
 // SPDX-License-Identifier: Apache-2.0
 
-import Highlightr
-import MarkdownUI
 import SwiftUI
-import UIKit
+import Textual
 
 /// Markdown rendering with syntax-highlighted code blocks, the `MarkdownText` of
-/// Genos for Android: full GFM (headings, lists, code blocks, tables) on MarkdownUI,
-/// highlighting on Highlightr. Style with MarkdownUI's `.markdownTheme` as needed.
+/// Genos for Android: GFM (headings, emphasis, strikethrough, links, lists, task lists,
+/// tables, block quotes, code blocks, images) on Textual's `StructuredText`, which
+/// parses with Foundation's `AttributedString` Markdown parser and highlights code with
+/// Prism. Light and dark appearances follow the environment.
+///
+/// Style with Textual's modifiers as needed, for example
+/// `.textual.structuredTextStyle(.gitHub)` or `.textual.highlighterTheme(_:)`.
 public struct MarkdownText: View {
   private let markdown: String
-
-  @Environment(\.colorScheme) private var colorScheme
 
   public init(_ markdown: String) {
     self.markdown = markdown
   }
 
   public var body: some View {
-    Markdown(markdown)
-      .markdownCodeSyntaxHighlighter(CodeHighlighter(dark: colorScheme == .dark))
+    StructuredText(markdown, parser: GitHubFlavoredMarkdownParser())
   }
 }
 
-/// Highlightr instances are heavy (JSCore + highlight.js): one per appearance,
-/// cached for the process. Main-thread only (SwiftUI renders code blocks there).
-private final class HighlighterCache {
-  nonisolated(unsafe) static let shared = HighlighterCache()
-  let light: Highlightr?
-  let dark: Highlightr?
+/// Textual's Markdown parser plus GFM task list items, which Foundation's parser keeps
+/// as literal `[ ]` / `[x]` text: the marker opening the first paragraph of a list item
+/// becomes a checkbox attachment, so copying the text still yields the Markdown marker.
+@MainActor
+struct GitHubFlavoredMarkdownParser: MarkupParser {
+  private let markdown = AttributedStringMarkdownParser.markdown()
 
-  init() {
-    let font = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
-    light = Highlightr()
-    light?.setTheme(to: "xcode")
-    light?.theme.setCodeFont(font)
-    dark = Highlightr()
-    dark?.setTheme(to: "atom-one-dark")
-    dark?.theme.setCodeFont(font)
-  }
-}
+  func attributedString(for input: String) throws -> AttributedString {
+    let parsed = try markdown.attributedString(for: input)
+    var output = AttributedString()
+    var cursor = parsed.startIndex
+    var listItemsSeen = Set<Int>()
+    var previousParagraph: Int?
 
-/// Code-block highlighter for MarkdownUI, reusable by applications that bring their
-/// own markdown theme. Unknown language / failure falls back to plain text.
-public struct CodeHighlighter: CodeSyntaxHighlighter {
-  let dark: Bool
+    for run in parsed.runs {
+      guard let components = run.presentationIntent?.components,
+        components.count > 1,
+        components[0].kind == .paragraph,
+        components[0].identity != previousParagraph
+      else {
+        previousParagraph = run.presentationIntent?.components.first?.identity
+        continue
+      }
+      previousParagraph = components[0].identity
+      guard case .listItem = components[1].kind,
+        listItemsSeen.insert(components[1].identity).inserted,
+        let isChecked = Self.taskMarker(in: parsed.characters[run.range.lowerBound...])
+      else { continue }
 
-  public init(dark: Bool) {
-    self.dark = dark
-  }
-
-  public func highlightCode(_ code: String, language: String?) -> Text {
-    let highlightr = dark ? HighlighterCache.shared.dark : HighlighterCache.shared.light
-    // Trim trailing newlines so code blocks do not end with an empty line
-    var source = code
-    while source.hasSuffix("\n") { source.removeLast() }
-    guard let attributed = highlightr?.highlight(source, as: language, fastRender: true) else {
-      return Text(source)
+      let markerEnd = parsed.characters.index(run.range.lowerBound, offsetBy: 3)
+      output.append(parsed[cursor..<run.range.lowerBound])
+      var checkbox = AttributedString("\u{FFFC}", attributes: run.attributes)
+      checkbox.textual.attachment = AnyAttachment(TaskListCheckbox(isChecked: isChecked))
+      output.append(checkbox)
+      cursor = markerEnd
     }
-    return Text(AttributedString(attributed))
+    output.append(parsed[cursor...])
+    return output
+  }
+
+  /// `[ ]` or `[x]` / `[X]` followed by a space or tab, as GFM defines task list items.
+  private static func taskMarker(in text: AttributedString.CharacterView.SubSequence) -> Bool? {
+    let marker = String(text.prefix(4))
+    guard marker.count == 4, marker.last == " " || marker.last == "\t" else { return nil }
+    switch marker.prefix(3) {
+    case "[ ]": return false
+    case "[x]", "[X]": return true
+    default: return nil
+    }
+  }
+}
+
+/// The checkbox of a GFM task list item, sized like a glyph of the surrounding text.
+struct TaskListCheckbox: Attachment {
+  let isChecked: Bool
+
+  var description: String { isChecked ? "[x]" : "[ ]" }
+
+  var selectionStyle: AttachmentSelectionStyle { .text }
+
+  var body: some View {
+    Image(systemName: isChecked ? "checkmark.square" : "square")
+      .resizable()
+      .aspectRatio(contentMode: .fit)
+  }
+
+  func baselineOffset(in environment: TextEnvironmentValues) -> CGFloat {
+    FontScaled(CGFloat(-0.1)).resolve(in: environment)
+  }
+
+  func sizeThatFits(_: ProposedViewSize, in environment: TextEnvironmentValues) -> CGSize {
+    FontScaled(CGSize(width: 1, height: 1)).resolve(in: environment)
   }
 }

@@ -4,6 +4,42 @@ All notable changes to Genos for iOS are documented in this file. The format fol
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Tests: `NavigateAction` pushes onto its own tab, `push` onto the selected one.
+- Tests: `MarkdownText` renders every GFM feature (headings, emphasis, strikethrough,
+  links, inline code, lists, task lists, tables, block quotes, code blocks, syntax
+  highlighting, images, light and dark), each checked on the parsed structure and on
+  rendered pixels against a plain paragraph of the same text.
+
+### Changed
+
+- **Breaking:** Swift tools 6.4 — building Genos requires Xcode 27. The deployment
+  target stays iOS 26. Warnings are errors for Genos's own targets (SwiftPM ignores
+  warning control for remote dependencies, so applications are unaffected).
+- **Breaking:** `\.navigate` is a `NavigateAction` value instead of a closure, so
+  SwiftUI can compare it and views reading it are no longer invalidated on every
+  update (the Xcode 27 `@Entry` closure diagnostic). Call sites (`navigate(key)`)
+  are unchanged.
+- **Breaking:** approachable concurrency (`NonisolatedNonsendingByDefault`,
+  `InferIsolatedConformances`). `Http` requests and JSON decoding are `@concurrent`,
+  explicitly off the caller's actor, so `Http.get`/`post`/`put`/`delete` decode into
+  `T: Decodable & Sendable`; request bodies no longer need to be `Sendable`.
+- **Breaking:** `MarkdownText` renders on [Textual](https://github.com/gonzalezreal/textual)
+  0.5.0 instead of MarkdownUI + Highlightr. MarkdownUI is in maintenance mode (its
+  successor is Textual) and its `dlsym` lookup of cmark symbols is reported to fail App
+  Store automated review; Highlightr is no longer maintained. `MarkdownText(_:)` is
+  unchanged. `CodeHighlighter` is removed; style with Textual's modifiers instead
+  (`.textual.structuredTextStyle(_:)`, `.textual.highlighterTheme(_:)`), and import
+  Textual rather than MarkdownUI to do so. Code blocks and wide tables scroll
+  horizontally (`.textual.overflowMode(.wrap)` wraps them), and the highlighter theme
+  follows light and dark appearance by itself. Task list items still render as
+  checkboxes: Foundation's Markdown parser keeps `[ ]` / `[x]` as text, so Genos
+  converts them through Textual's `MarkupParser`.
+- CI runs on Xcode 27.
+
 ## [3.0.0-alpha03] - 2026-07-30
 
 ### Fixed

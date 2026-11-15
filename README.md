@@ -41,7 +41,7 @@ adaptive list-detail (`NavigationSplitView`), video (`AVKit.VideoPlayer`), place
 
 ## Installation
 
-Swift Package Manager, iOS 26+:
+Swift Package Manager, iOS 26+, built with Xcode 27 (Swift 6.4):
 
 ```swift
 .package(url: "https://github.com/nyssance/GenosSwift", from: "3.0.0-alpha01")
@@ -125,7 +125,7 @@ Genos
 ├── Pager.swift         Page-number paginator for REST list endpoints.
 ├── ListView.swift      REST list screen with paging and states.
 ├── DetailView.swift    REST detail screen.
-├── MarkdownText.swift  Markdown on the native AttributedString parser.
+├── MarkdownText.swift  GFM on Textual (Foundation's Markdown parser, Prism highlighting).
 └── App.swift           GenosApp: TabView + NavigationStack shell, navigate environment.
 ```
 

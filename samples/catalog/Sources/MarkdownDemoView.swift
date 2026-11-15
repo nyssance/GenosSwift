@@ -7,7 +7,7 @@ import SwiftUI
 private let sample = """
   # Genos Markdown
 
-  Full **GFM** on MarkdownUI with *syntax highlighted* code blocks:
+  Full **GFM** on Textual with *syntax highlighted* code blocks:
 
   ```swift
   struct UserDetail: NavKey {

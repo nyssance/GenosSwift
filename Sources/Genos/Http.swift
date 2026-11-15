@@ -66,27 +66,28 @@ public struct Http: Sendable {
     self.onUnauthorized = onUnauthorized
   }
 
-  public func get<T: Decodable>(_ path: String) async throws -> T {
+  public func get<T: Decodable & Sendable>(_ path: String) async throws -> T {
     try await request("GET", path, body: nil)
   }
 
-  public func post<T: Decodable>(_ path: String) async throws -> T {
+  public func post<T: Decodable & Sendable>(_ path: String) async throws -> T {
     try await request("POST", path, body: nil)
   }
 
-  public func post<T: Decodable>(_ path: String, body: some Encodable) async throws -> T {
+  public func post<T: Decodable & Sendable>(_ path: String, body: some Encodable) async throws -> T
+  {
     try await request("POST", path, body: try encoder.encode(body))
   }
 
-  public func put<T: Decodable>(_ path: String) async throws -> T {
+  public func put<T: Decodable & Sendable>(_ path: String) async throws -> T {
     try await request("PUT", path, body: nil)
   }
 
-  public func put<T: Decodable>(_ path: String, body: some Encodable) async throws -> T {
+  public func put<T: Decodable & Sendable>(_ path: String, body: some Encodable) async throws -> T {
     try await request("PUT", path, body: try encoder.encode(body))
   }
 
-  public func delete<T: Decodable>(_ path: String) async throws -> T {
+  public func delete<T: Decodable & Sendable>(_ path: String) async throws -> T {
     try await request("DELETE", path, body: nil)
   }
 
@@ -100,12 +101,17 @@ public struct Http: Sendable {
     _ = try await send("POST", path, body: try encoder.encode(body))
   }
 
-  private func request<T: Decodable>(_ method: String, _ path: String, body: Data?) async throws
+  /// `@concurrent`: the request and JSON decoding run off the caller's actor, so
+  /// a main-actor caller (a `ListView` load) never decodes on the main thread.
+  @concurrent
+  private func request<T: Decodable & Sendable>(_ method: String, _ path: String, body: Data?)
+    async throws
     -> T
   {
     try decoder.decode(T.self, from: try await send(method, path, body: body))
   }
 
+  @concurrent
   private func send(
     _ method: String, _ path: String, body: Data?, isRetry: Bool = false
   ) async throws -> Data {

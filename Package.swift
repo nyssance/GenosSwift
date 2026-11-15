@@ -1,5 +1,16 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
+
+/// Approachable concurrency (Swift 6.2): nonisolated async functions run on the
+/// caller's actor unless marked `@concurrent` (SE-0461), and conformances of
+/// main-actor types may themselves be main-actor isolated (SE-0470). Warnings are
+/// errors for this package's own targets; SwiftPM ignores warning control for
+/// remote dependencies (SE-0480), so consumers are unaffected.
+let swiftSettings: [SwiftSetting] = [
+  .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+  .enableUpcomingFeature("InferIsolatedConformances"),
+  .treatAllWarnings(as: .error),
+]
 
 let package = Package(
   name: "Genos",
@@ -9,18 +20,18 @@ let package = Package(
     .library(name: "Genos", targets: ["Genos"])
   ],
   dependencies: [
-    // Markdown rendering, the ecosystem standard (GFM); code highlighting via Highlightr,
-    // the same pair Genos for Android exports (multiplatform-markdown-renderer m3/code).
-    .package(url: "https://github.com/gonzalezreal/swift-markdown-ui", from: "2.0.0"),
-    .package(url: "https://github.com/raspu/Highlightr", from: "2.1.0"),
+    // Markdown rendering (GFM) with Prism code highlighting: Textual, the successor of
+    // MarkdownUI. Genos for Android renders the same with multiplatform-markdown-renderer
+    // (m3 + code).
+    .package(url: "https://github.com/gonzalezreal/textual", from: "0.5.0"),
   ],
   targets: [
     .target(
       name: "Genos",
       dependencies: [
-        .product(name: "MarkdownUI", package: "swift-markdown-ui"),
-        "Highlightr",
-      ]),
-    .testTarget(name: "GenosTests", dependencies: ["Genos"]),
+        .product(name: "Textual", package: "textual"),
+      ],
+      swiftSettings: swiftSettings),
+    .testTarget(name: "GenosTests", dependencies: ["Genos"], swiftSettings: swiftSettings),
   ]
 )
